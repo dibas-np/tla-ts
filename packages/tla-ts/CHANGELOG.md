@@ -1,5 +1,73 @@
 # tla-ts
 
+## 0.0.26
+
+### Patch Changes
+
+- 5f8ef84: Treats a `const` object as state when a step changes it through another name, such as `const row = rows[index]; row.left -= 1`, a loop variable or a helper's parameter. Such a step may now call `process.exit()` or return a value, and traces show the object.
+- c0c53df: `check()` finishes a model whose state the fast engine can't keep, such as one where two variables come to hold one object. It used to report an error where the command line answered.
+- adff64a: Checks a step that writes `stock[key]! -= 1`, or that sets or deletes the entry a `Map` loop visits, on the fast path.
+- 848b3dc: Checks every import of a built-in module such as `node:process`, where a file has several of the same module. Before, only the last one counted. A program that Node rejects could pass if it read a name that tla-ts doesn't model through an earlier `import * as`, and a file with an `import type` after an import could stop with "tla-ts can't import".
+- 09fc361: Runs a TypeScript model's `try`, `catch` and `finally` statements, and its steps that call `process.exit()`, on the fast path.
+- c414dca: A model where one function has a `catch`, or uses `instanceof` with an error class, now runs its other functions on the fast path. Before, one such function kept the whole model off it. A job queue with 3,085 states takes 2.1 s of CPU time instead of 6.0 s.
+- 5682744: Checks an exported class up to 5 times faster. Its methods now run on the same fast path as a module's functions.
+- 0bfda42: Clicks the links of a React component and what they hold. After a click that leaves the page, tla-ts checks the invariants and fires no further event. Before, it never clicked them, so a bug in such a handler passed.
+- 09fc361: Runs more of a TypeScript model's functions on the fast path: destructured and rest parameters, `Object.assign`, `Object.hasOwn`, `key in record` and `text.split(separator)`.
+- 7dfca95: Runs `console.log` and the other methods of `console` that write, with objects and errors as arguments. Before, a check stopped where a program wrote an object. It still stops where Node runs the program's own code to format one, such as a custom inspect method.
+- 76b4c6c: Fixes a state count that was too high where a step declares a class and keeps an object of it. The check counted equal states as different ones, depending on what the program had made before the object.
+- da83af1: Compiles a class with a decorator as `tsc` does when the project has a `tsconfig.json`, also where the class has no fields. Before, such a file stopped with a syntax error, because Node can't run decorators.
+- 837d12d: Reports an error that an argument of a call throws where the function doesn't use that argument, such as `greet(user, user.address.city)` for a user without an address. Before, a model could pass without the error.
+- 34eeeea: Runs more loops of a TypeScript model's steps on the fast path, such as `for (const [id, session] of sessions) if (--session.ttl === 0) sessions.delete(id)`, loops over `Object.entries(record)` that change the values, and `const [oldest] = cache.keys()`.
+- 7412f47: Checks a step whose helper calls `process.exit()`, such as `must(stock[key] > 0)`, on the fast path.
+- b6fd700: Starts a TypeScript model that no `tsconfig.json` includes faster: tla-ts no longer reads TypeScript's whole library for a model that uses only core globals. The CPU time of a small model falls by about 13%.
+- 34eeeea: Runs `new Map(...)`, `Object.fromEntries(...)`, `map.entries()` and a spread of a `Map` on the fast path in a TypeScript model's steps, such as `tasks = new Map([...tasks].filter(([key]) => key !== id))`.
+- c0c53df: Checks TypeScript models faster. More of a model's functions run on the fast path, which skips the full JavaScript semantics:
+
+  - functions that find an item in a list and change it, or take an item off one list and add it to another
+  - `String`, `Number`, `Boolean`, `Infinity` and `NaN`
+  - loops, `switch`, `throw`, destructuring, optional chaining, template strings, bitwise operators, `Math.min`, `Math.max` and most array methods
+  - functions from imported files that also export a table, an object or a class that the model reads
+  - models whose starting values come from a function, as in `let board = makeBoard(3)`
+
+  A job queue with 3,085 states takes 1.3 s of CPU time instead of 5.3 s.
+
+  This also fixes a wrong pass: Node throws a `TypeError` where a function declares a `using` variable with an object that has no `Symbol.dispose` method.
+
+- ffd45be: Checks a step whose `reduce` callback fills its accumulator, such as `rows.reduce((counts, row) => { counts[row.id] = 1; return counts; }, {})`, on the fast path.
+- 44b28ab: Checks a step that changes the entry its helper finds, such as `getTicket(id).status = "done"`, on the fast path.
+- 9110e6b: Stops at a color, date, file, month, range, time or week input of a React component with "tla-ts can't choose the values a user enters in an input of type date". Before, such an input got `"a"` and `"b"`, which no user can enter. Hidden inputs get no event.
+- 3a334fb: A spec that joins strings with `\o`, or takes their length with `Len`, now runs on the fast checker (#2894). The fast checker also ordered the strings of a set such as `{k \o "1" : k \in {"a"}}` by where the spec builds them. TLC orders them by when a step first builds them, and a `CHOOSE` over such strings could pick another one.
+- 107f95e: Counts the states of a model that runs a regular expression once each. Before, states that differed only by the last match counted as different states.
+- 8410421: Checks a model that keeps its state in `const cart = new Cart()`, or that starts from the member of a constant such as `Status.Open`, on the fast path. A cart model with 986 states takes 46% less CPU.
+- 4916fd1: Runs more of a TypeScript model's functions on the fast path:
+
+  - helpers that change the object they're given, such as `claim(worker, task)`
+  - `Map` entries that a function gets and changes, and loops over a `Map` or a filtered list that change what they visit
+  - `forEach`, `for...in`, labelled `break` and `condition && change()`
+  - objects and arrays that a function builds step by step before it stores them
+  - functions declared inside a function, which can read its parameters
+  - default parameters, rest patterns, `delete`, `??=`, `||=`, `&&=` and swaps such as `[a, b] = [b, a]`
+  - `list.length = 0`, `flatMap`, `reverse`, `clear`, `Number.parseInt` and string methods such as `padStart`
+
+  A task tracker with 86,445 states takes 22 s of CPU time instead of 405 s.
+
+  A function expression with its own name, such as `const count = function step() { … }`, now calls itself where the module also has a function `step`. The fast path called the other one.
+
+- 0bfda42: Calls an exported function as a step of a mounted React component when the file has no state of its own. Before, a crash behind that function passed.
+- 8410421: Checks a model that calls `console.log` or `structuredClone` on the fast path.
+- 0bfda42: Changes a number input of a React component to `""`, `"0"` and `"1"`. Before, it got the letters `"a"` and `"b"`, which a browser drops. The output now lists the values it tries in each kind of field.
+- ffd45be: Checks a step that reads or writes an object's number keys, such as `scores[id] = (scores[id] ?? 0) + 1`, on the fast path.
+- 34eeeea: Runs reducers of a TypeScript model on the fast path. A step such as `state = reduce(state, action)` keeps the parts of the state that the reducer doesn't change, and a model whose state has a field with an action's name no longer runs with the full semantics.
+- 999f331: Fixes a check of several files, or one longer than 3 seconds, that stopped with "in a model's lowered state yet" where a check of the same file alone went on.
+- 7a911f4: Treats a `const` object as state when a step changes it through what a function returns, such as `getRow(id).left -= 1`. Such a step may now call `process.exit()`, and traces show the object instead of `heap = 990`.
+- 0716414: Fixes a check that stopped with an error when the config of a `@refines` module set a constant to names such as `Names = {a, b}`. A check whose compiled source or config was edited could also pass a false invariant. Both read the runtime's tables in the wrong order.
+- 472ebfa: Checks a step that gets or creates a `Map` or object entry and then changes it, such as `const list = groups.get(id) ?? []; list.push(name); groups.set(id, list)`, up to four times faster.
+- c0a8eac: A trace now shows every entry of a Map or Set whose entries share one TLA+ value, such as the keys `NaN` and `"NaN"`: it prints the text of Node's `util.inspect`, also in `-dumpTrace json` and in the labels of `-dump dot` (#2771).
+- 9854ff6: Shows the fields of a class instance in a trace when a model holds the instance in a constant. For `const cart = new Cart()`, each state printed only `heap = 993`.
+- 193bca8: Checks a model that calls `sort`, `reverse`, `toSorted` or `toReversed` on an array it keeps on the fast path. A task board model with 35,358 states takes 5 s of CPU instead of 29 s.
+- e2ef9f5: Starts a check of a small TypeScript module about 10% faster.
+- 3cb4891: Runs `structuredClone` as Node does for plain objects, class instances, arrays, `Map`, `Set` and `Date`, including the `DataCloneError` for a function or a symbol. Before, a check stopped where a program called it.
+
 ## 0.0.25
 
 ### Patch Changes
